@@ -1244,13 +1244,14 @@ void InclusiveRateAnalysis::GeneratePseudoData( Int_t _n_events, Int_t _n_events
 	  cout << _iev <<endl;
 	  cout << _file_number <<endl;
 	  _out_lund_file.close();
-	  cout << "file closed: " << _out_lund_file <<endl;
+	  //cout << "file closed: " << _out_lund_file <<endl; // this stuff breaks the code!
+    cout << "file closed: "<<endl ;
 	  //string oFile = Form("mv l/o.d /w/hallb-scifs17exp/clas12/anya/incEGoutput/fullQ2/m100_1/out%d.dat",_file_number);        
         
         
 	  //string string oFile = Form("mv l/o.d /lustre19/expphy/volatile/clas12/valerii/inclusive/eventGen/m100_6/out%d.dat",_file_number);
 	  
-	 string oFile = Form("mv l/o.d /lustre19/expphy/volatile/clas12/valerii/incEGoutput/m100_4/out%d.dat",_file_number);
+	 string oFile = Form("mv l/o.d //lustre24/expphy/volatile/clas12/bulgakov/lund_files/inclusive_EG_lund/out%d.lund",_file_number);
 	 
 	  cout << oFile.c_str() <<endl;
 	  system(oFile.c_str());
@@ -1258,8 +1259,8 @@ void InclusiveRateAnalysis::GeneratePseudoData( Int_t _n_events, Int_t _n_events
 	eventOpened = _iev;
 	cout << "opening file number : " <<  _file_number <<endl;
 	_out_lund_file.open( Form( "%s/o.d", _dir_for_lund_files) );
-	cout << "file: " << _out_lund_file <<endl;
-	_dir_for_lund_files = "l";
+	//cout << "file: " << _out_lund_file <<endl;
+	//_dir_for_lund_files = "l";
 	cout << "dir: " << _dir_for_lund_files <<endl;
 	cout <<  "file with path: " << Form( "%s/o.d", _dir_for_lund_files) <<endl;
       }

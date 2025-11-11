@@ -100,7 +100,7 @@ c
             width_u   = initial_data(4)
             eps_r     = initial_data(5)
             i_case    = initial_data(6)
-            tt     = sm * rl
+            tt     = sm * rl * 10.
             IF(name(2).EQ.' YES')then
               type_rad = 1.
             ELSEIF(name(2).EQ.' NO')then
@@ -3122,7 +3122,8 @@ c            er=(pm**2+2.*pm*ei-w2)/(2.*pm+4.*ei*sin(ue/2.)**2)
             er=(2.*pm*ei*x)/(4.*ei*sin(ue/2.)**2+2.*pm*x)
           ENDIF
         ero = ei / (1.+2*ei/pm*sin(ue/2.)**2)
-        if(ero.lt.er)GOTO 1
+c       if(ero.lt.(er))GOTO 1 
+        if(ero.lt.(er-width_e/2.))GOTO 1
         WRITE(6,*)'                                               '
         WRITE(6,*)' ================================================'
         WRITE(6,19)uet
