@@ -162,7 +162,7 @@ class InclusiveRateAnalysis {
 
   void ClearVectors();
 
-  void PrepareOutput( const char* _file_suffix = "" );
+  void PrepareOutput( const char* _file_suffix = "", const char* _output_path = nullptr );
 
   void SaveOutput();
 

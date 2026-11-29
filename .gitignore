@@ -1,4 +1,8 @@
 *.root
 inclusive*
 fort*
+fort.26
+fort.27
+fort.28
+fort.29
 data_*.dat

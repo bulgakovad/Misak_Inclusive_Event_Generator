@@ -1244,9 +1244,9 @@ void InclusiveRateAnalysis::GeneratePseudoData( Int_t _n_events, Int_t _n_events
 
   auto close_current_file = [&](){                        // CHANGE: helper to close & log
     if (_out_lund_file.is_open()){
-      _out_lund_file.flush();
       const std::string path = Form("%s/out%d.lund", _dir_for_lund_files, current_file_number);
       _out_lund_file.close();
+      if (!_out_lund_file) throw std::runtime_error("Cannot finish writing " + path);
       cout << "file closed: " << path << endl;
     }
   };
@@ -1298,23 +1298,14 @@ void InclusiveRateAnalysis::GeneratePseudoData( Int_t _n_events, Int_t _n_events
       // ---- END OLD ----
       // CHANGE: the above block is removed; rotation is handled by open_file/close_current_file
 
-      /* assign a spread in theta/energy */
-      TRandom3 _rGenEnergySpread ;
-      TRandom3 _rGenThetaSpread  ;
-      _rGenEnergySpread.SetSeed(0);
-      _rGenThetaSpread.SetSeed(0);
-
       /* fill the histo with the generated data (unchanged) */
       hEnergyvsThetaGen      -> Fill(       _theta, _energy );
       hEnergyGen             -> Fill(               _energy );
       hThetaGen              -> Fill(               _theta  );
 
-      TRandom3 _rGen;
-      _rGen.SetSeed(0);
-
       /* phi generated in degrees */
-      _phi = _rGen.Uniform( 0.0, 360.0 );
-      _z   = _rGen.Uniform(vz_min, vz_max);
+      _phi = gRandom->Uniform( 0.0, 360.0 );
+      _z   = gRandom->Uniform(vz_min, vz_max);
     
       Double_t _p  = TMath::Sqrt( _energy*_energy - ElectronMass*ElectronMass );
       Double_t _px = _p*TMath::Sin( _theta*TMath::DegToRad() )*TMath::Cos( _phi*TMath::DegToRad() ) ;
@@ -1338,12 +1329,12 @@ void InclusiveRateAnalysis::GeneratePseudoData( Int_t _n_events, Int_t _n_events
 
       // LUND header (unchanged content)
       _out_lund_file << "         1" << "  " <<  "1.0" << "  " <<  "1.0" << "   " <<  "0" << "   " <<  "1"
-                     << "   " <<  _xb << "   " <<  _y << "   " <<  _w*_w << "   " <<  _q2 << "   " <<  _nu <<  endl ;
+                     << "   " <<  _xb << "   " <<  _y << "   " <<  _w*_w << "   " <<  _q2 << "   " <<  _nu << '\n';
 
       // LUND particle line (unchanged, incl. -1.0 charge)
       _out_lund_file << "  " << 1 << "   " <<  "-1.0" << "   " <<  "1" << "   " <<  11 << "     " <<  0 << "     " <<  0
                      << "   " <<   _px << "   " <<   _py << "   " <<  _pz << "   " <<  _energy << "   " <<  ElectronMass
-                     << "   " <<  "0.0000" << "   " <<   "0.0000" << "   " <<   _z <<  endl ;
+                     << "   " <<  "0.0000" << "   " <<   "0.0000" << "   " <<   _z << '\n';
 
       // CHANGE: if we just finished a chunk, close the file now (for immediate visibility)
       if ( (_iev-1) % _n_events_per_lundfile == 0 ) {
@@ -1622,7 +1613,7 @@ void InclusiveRateAnalysis::ReadDataFile(){
 
 	  Double_t _c1, _c2, _c3, _c4, _c5, _c6, _c7, _c8 ;
 
-	  _input_file >> _c1 >> _c2 >> _c3 >> _c4 >> _c5 >> _c6 >> _c7 >> _c8 ;
+	  if (!(_input_file >> _c1 >> _c2 >> _c3 >> _c4 >> _c5 >> _c6 >> _c7 >> _c8)) break;
 
 	  thetaEle.push_back(      _c1 ) ;
 	  energyEle.push_back(     _c2 ) ;
@@ -1661,7 +1652,9 @@ void InclusiveRateAnalysis::ReadDataFile(){
 
     }
 
-  // cout << " Tot xs and xs vol = " << 
+  if (_n_line != fileNLines || _input_file.bad()) {
+    throw std::runtime_error(std::string("Could not read the expected number of cross-section rows from ") + file_name);
+  }
 
 }
 
@@ -2065,15 +2058,23 @@ Double_t InclusiveRateAnalysis::AcceptanceWeight( Double_t _energy, Double_t _th
 /* -------------------- */
 /* Prepare output file  */
 /* -------------------- */
-void InclusiveRateAnalysis::PrepareOutput( const char* _file_suffix )
+void InclusiveRateAnalysis::PrepareOutput( const char* _file_suffix, const char* _output_path )
 {
 
   TString _out_name = file_name ;
 
-  _out_name.ReplaceAll( ".dat", Form( "%s.root", _file_suffix ) );
+  if (_output_path) {
+    _out_name = _output_path;
+  } else {
+    _out_name.ReplaceAll( ".dat", Form( "%s.root", _file_suffix ) );
+  }
   // _out_name.ReplaceAll( ".dat", "_torus1500A.root");
 
-  output_file = new TFile( _out_name.Data(), "RECREATE");  gDirectory -> cd();
+  output_file = new TFile( _out_name.Data(), "RECREATE");
+  if (output_file->IsZombie()) {
+    throw std::runtime_error(std::string("Cannot open monitoring file: ") + _out_name.Data());
+  }
+  output_file->cd();
 
   return;
 

@@ -6,7 +6,9 @@
 /*    silvia.pisano@lnf.infn.it       */
 /* ---------------------------------- */
 
-#pragma cling add_include_path("/w/hallb-scshelf2102/clas12/bulgakov/projects/rga_valera/IncEG_upl")
+// root -b -q generate_lund_events.C
+
+#pragma cling add_include_path(".")
 
 #include "DisFunctions.C"
 #include "GenFunctions.C"
@@ -18,21 +20,39 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <TSystem.h>
 
 
-void generate_lund_events() {
+void generate_lund_events(Int_t job = -1) {
 
 
   const Double_t beamE = 6.395;
   Double_t theta_min, theta_max, theta_step;
   Double_t p_min, p_max, p_step;
-  Int_t start_number;
-  Int_t totalEvents = 2000000;
-  Int_t eventsPerFile = 20000;
+  const Int_t jobCount = 20;
+  const Int_t eventsPerFile = 5000;
+  const Int_t fullRunEvents = 50000000;
+  const Int_t eventsPerJob = fullRunEvents / jobCount;
+  static_assert(fullRunEvents % (jobCount * eventsPerFile) == 0,
+                "Each parallel job must write a whole number of LUND files");
+  if (job < -1 || job >= jobCount) {
+    throw std::invalid_argument("LUND job index must be in the range 0 to 19");
+  }
+  const Int_t totalEvents = job < 0 ? fullRunEvents : eventsPerJob;
+  const Int_t start_number = job < 0 ? 0 : job * (eventsPerJob / eventsPerFile);
   const Double_t vz_min = -5.5;  // cm
   const Double_t vz_max = -0.5;  // cm
 
-  start_number = 0;
+  const char* outputDirectory = "/lustre24/expphy/volatile/clas12/bulgakov/lund_files/inclusive_EG_lund/rgk_6_395GeV";
+  std::string monitorPath;
+  if (job >= 0) {
+    outputDirectory = gSystem->Getenv("LUND_OUTPUT_DIR");
+    if (!outputDirectory || !*outputDirectory || gSystem->AccessPathName(outputDirectory, kWritePermission)) {
+      throw std::runtime_error("LUND_OUTPUT_DIR must name a writable run directory");
+    }
+    monitorPath = std::string(outputDirectory) + "/monitor_job" + std::to_string(job) + ".root";
+    gRandom->SetSeed(10000 + job);
+  }
   theta_min = 5.00;
   theta_max = 40.00;
   theta_step = 0.050;
@@ -78,16 +98,16 @@ void generate_lund_events() {
   t->SetFile(filename);
   std::cout << "Cross-section table: " << filename << " (" << nLines << " rows)\n";
 
-  t->PrepareOutput("");
+  t->PrepareOutput("", job < 0 ? nullptr : monitorPath.c_str());
   t->BookHistos();
   t->SetLuminosity( pow( 10, 35 ) );
   t->ReadDataFile();
   t->PlotCrossSectionDependences();
-  t->GeneratePseudoData(totalEvents, eventsPerFile,
-                        "/lustre24/expphy/volatile/clas12/bulgakov/lund_files/inclusive_EG_lund/rgk_6_395GeV",
+  t->GeneratePseudoData(totalEvents, eventsPerFile, outputDirectory,
                         start_number, theta_min, theta_max, p_min, p_max, vz_min, vz_max);
   t->CompareGenEventsToOriginal();
   t->SaveOutput();
   delete t;
+  if (job >= 0) std::cout << "LUND job " << job << " complete.\n";
   
 }
