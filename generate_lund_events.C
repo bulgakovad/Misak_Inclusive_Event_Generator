@@ -43,14 +43,17 @@ void generate_lund_events(Int_t job = -1) {
   const Double_t vz_min = -5.5;  // cm
   const Double_t vz_max = -0.5;  // cm
 
-  const char* outputDirectory = "/lustre24/expphy/volatile/clas12/bulgakov/lund_files/inclusive_EG_lund/rgk_6_395GeV";
-  std::string monitorPath;
+  const char* outputDirectory = "/home/bulgakov/volat/lund_files/inclusive_EG_lund/rgk_6_395GeV";
+  const char* monitorPath = nullptr;
   if (job >= 0) {
     outputDirectory = gSystem->Getenv("LUND_OUTPUT_DIR");
     if (!outputDirectory || !*outputDirectory || gSystem->AccessPathName(outputDirectory, kWritePermission)) {
       throw std::runtime_error("LUND_OUTPUT_DIR must name a writable run directory");
     }
-    monitorPath = std::string(outputDirectory) + "/monitor_job" + std::to_string(job) + ".root";
+    monitorPath = gSystem->Getenv("LUND_MONITOR_PATH");
+    if (!monitorPath || !*monitorPath) {
+      throw std::runtime_error("LUND_MONITOR_PATH must name the worker's ROOT monitoring file");
+    }
     gRandom->SetSeed(10000 + job);
   }
   theta_min = 5.00;
@@ -98,7 +101,7 @@ void generate_lund_events(Int_t job = -1) {
   t->SetFile(filename);
   std::cout << "Cross-section table: " << filename << " (" << nLines << " rows)\n";
 
-  t->PrepareOutput("", job < 0 ? nullptr : monitorPath.c_str());
+  t->PrepareOutput("", monitorPath);
   t->BookHistos();
   t->SetLuminosity( pow( 10, 35 ) );
   t->ReadDataFile();
