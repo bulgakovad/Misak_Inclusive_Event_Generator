@@ -1203,9 +1203,13 @@ void InclusiveRateAnalysis::CompareGenEventsToOriginal()
 //  Generate pseudo data
 // ----------------------
 
-void InclusiveRateAnalysis::GeneratePseudoData( Int_t _n_events, Int_t _n_events_per_lund_file, const char* _dir_for_lund_files, int start_number, Double_t theta_min, Double_t theta_max, Double_t p_min, Double_t p_max )
+void InclusiveRateAnalysis::GeneratePseudoData( Int_t _n_events, Int_t _n_events_per_lund_file,
+                                                const char* _dir_for_lund_files, int start_number,
+                                                Double_t theta_min, Double_t theta_max,
+                                                Double_t p_min, Double_t p_max,
+                                                Double_t vz_min, Double_t vz_max )
 {
-  Int_t eventOpened = 0;
+  Int_t eventOpened = 0; // (kept, but no longer needed for file rotation)
   if( _n_events < 0 ) _n_events = fileNLines ;
 
   Int_t _n_events_per_lundfile = _n_events_per_lund_file ;
@@ -1218,11 +1222,37 @@ void InclusiveRateAnalysis::GeneratePseudoData( Int_t _n_events, Int_t _n_events
   cout << " _n_lund_files is " << _n_lund_files << "\n" << endl ;
 
   /* out lundfile */
-  ofstream _out_lund_file ;
+  // ofstream _out_lund_file ;                      // REMOVED: old single temp path "o.d"
+  // CHANGE: open final files directly under the user-supplied directory
+  gSystem->mkdir(_dir_for_lund_files, /*recursive*/true); // CHANGE: ensure output dir exists
+  std::ofstream _out_lund_file;                           // CHANGE: same stream, but we open outN.lund directly
+  int current_file_number = -1;                           // CHANGE: track which outN.lund is currently open
+
+  auto open_file = [&](int num) {                         // CHANGE: helper to open correct target file
+    if (_out_lund_file.is_open()) _out_lund_file.close();
+    const std::string path = Form("%s/out%d.lund", _dir_for_lund_files, num);
+    _out_lund_file.open(path.c_str());
+    if(!_out_lund_file){
+      std::cerr << "ERROR: cannot open " << path << std::endl;
+      throw std::runtime_error("cannot open LUND file");
+    }
+    cout << "opening file number : " << num << endl;
+    cout << "dir: " << _dir_for_lund_files << endl;
+    cout << "file with path: " << path << endl;
+    current_file_number = num;
+  };
+
+  auto close_current_file = [&](){                        // CHANGE: helper to close & log
+    if (_out_lund_file.is_open()){
+      _out_lund_file.flush();
+      const std::string path = Form("%s/out%d.lund", _dir_for_lund_files, current_file_number);
+      _out_lund_file.close();
+      cout << "file closed: " << path << endl;
+    }
+  };
 
   /* produce _n_events simulated data */
   Int_t _iev = 1;
-  //  for( Int_t _iev = 0 ; _iev < _n_events + 1 ; _iev++  ){
   while(_iev < _n_events + 1){
     if( _iev && _iev % _n_events_per_lundfile == 0 ) cout << " Generated " << _iev << " events " << endl ; 
     
@@ -1230,192 +1260,146 @@ void InclusiveRateAnalysis::GeneratePseudoData( Int_t _n_events, Int_t _n_events
     Double_t _energy = 0 ;
 
     Double_t _phi ;
-
     Double_t _z;
 
-    hEnergyvsTheta      -> GetRandom2( _theta, _energy );
+    hEnergyvsTheta -> GetRandom2( _theta, _energy );
+
     if (_theta < theta_min || _theta > theta_max  || _energy < p_min || _energy > p_max) {
+      // outside kinematic window -> skip without advancing _iev (unchanged)
     }
     else{
-      _iev++;
-      Int_t _file_number = start_number + TMath::Floor( _iev/_n_events_per_lundfile );
-      if(_iev % _n_events_per_lundfile == 0 ) {
-	if (eventOpened < _iev && _iev > 0) {
-	  cout << _iev <<endl;
-	  cout << _file_number <<endl;
-	  _out_lund_file.close();
-	  //cout << "file closed: " << _out_lund_file <<endl; // this stuff breaks the code!
-    cout << "file closed: "<<endl ;
-	  //string oFile = Form("mv l/o.d /w/hallb-scifs17exp/clas12/anya/incEGoutput/fullQ2/m100_1/out%d.dat",_file_number);        
-        
-        
-	  //string string oFile = Form("mv l/o.d /lustre19/expphy/volatile/clas12/valerii/inclusive/eventGen/m100_6/out%d.dat",_file_number);
-	  
-	 string oFile = Form("mv l/o.d //lustre24/expphy/volatile/clas12/bulgakov/lund_files/inclusive_EG_lund/out%d.lund",_file_number);
-	 
-	  cout << oFile.c_str() <<endl;
-	  system(oFile.c_str());
-	}
-	eventOpened = _iev;
-	cout << "opening file number : " <<  _file_number <<endl;
-	_out_lund_file.open( Form( "%s/o.d", _dir_for_lund_files) );
-	//cout << "file: " << _out_lund_file <<endl;
-	//_dir_for_lund_files = "l";
-	cout << "dir: " << _dir_for_lund_files <<endl;
-	cout <<  "file with path: " << Form( "%s/o.d", _dir_for_lund_files) <<endl;
+      // CHANGE: decide which outX.lund this accepted event belongs to (1-based numbering)
+      // For events 1..per_file -> out1.lund ;  per_file+1..2*per_file -> out2.lund ; etc.
+      int target_file_number = start_number + TMath::Floor( (_iev-1) / _n_events_per_lundfile ) + 1;
+      if (target_file_number != current_file_number) {
+        close_current_file();         // close previous if any
+        open_file(target_file_number); // open the correct final file before we write
       }
 
+      _iev++;
 
-    /* assign a spread in theta/energy */
-    TRandom3 _rGenEnergySpread ;
+      // ---- OLD rotation block (mv/close/open temp) ----
+      // if(_iev % _n_events_per_lundfile == 0 ) {
+      //   if (eventOpened < _iev && _iev > 0) {
+      //     cout << _iev <<endl;
+      //     cout << _file_number <<endl;
+      //     _out_lund_file.close();
+      //     cout << "file closed: "<<endl ;
+      //     string oFile = Form("mv l/o.d //lustre24/expphy/volatile/clas12/bulgakov/lund_files/inclusive_EG_lund/out%d.lund",_file_number);
+      //     cout << oFile.c_str() <<endl;
+      //     system(oFile.c_str());
+      //   }
+      //   eventOpened = _iev;
+      //   cout << "opening file number : " <<  _file_number <<endl;
+      //   _out_lund_file.open( Form( "%s/o.d", _dir_for_lund_files) );
+      //   cout << "dir: " << _dir_for_lund_files <<endl;
+      //   cout <<  "file with path: " << Form( "%s/o.d", _dir_for_lund_files) <<endl;
+      // }
+      // ---- END OLD ----
+      // CHANGE: the above block is removed; rotation is handled by open_file/close_current_file
 
-    TRandom3 _rGenThetaSpread  ;
+      /* assign a spread in theta/energy */
+      TRandom3 _rGenEnergySpread ;
+      TRandom3 _rGenThetaSpread  ;
+      _rGenEnergySpread.SetSeed(0);
+      _rGenThetaSpread.SetSeed(0);
+
+      /* fill the histo with the generated data (unchanged) */
+      hEnergyvsThetaGen      -> Fill(       _theta, _energy );
+      hEnergyGen             -> Fill(               _energy );
+      hThetaGen              -> Fill(               _theta  );
+
+      TRandom3 _rGen;
+      _rGen.SetSeed(0);
+
+      /* phi generated in degrees */
+      _phi = _rGen.Uniform( 0.0, 360.0 );
+      _z   = _rGen.Uniform(vz_min, vz_max);
     
-    _rGenEnergySpread.SetSeed(0);
-                       
-    _rGenThetaSpread.SetSeed(0);
+      Double_t _p  = TMath::Sqrt( _energy*_energy - ElectronMass*ElectronMass );
+      Double_t _px = _p*TMath::Sin( _theta*TMath::DegToRad() )*TMath::Cos( _phi*TMath::DegToRad() ) ;
+      Double_t _py = _p*TMath::Sin( _theta*TMath::DegToRad() )*TMath::Sin( _phi*TMath::DegToRad() ) ;
+      Double_t _pz = _p*TMath::Cos( _theta*TMath::DegToRad() ) ;
 
-    /* fill the histo with the generated data */
-    hEnergyvsThetaGen      -> Fill(       _theta, _energy );
+      TLorentzVector Pbeam, Pout ;
+      Pbeam.SetPxPyPzE(   0.0,  0.0, energyBeam, energyBeam );
+      Pout.SetPxPyPzE(    _px,  _py,        _pz,    _energy );
 
-    hEnergyGen             -> Fill(               _energy );
+      Double_t _q2, _xb, _w, _y ;
+      DefDISVar(Pbeam, Pout, _q2, _xb, _w, _y );
+      Double_t _nu = energyBeam - _energy ;
 
-    hThetaGen              -> Fill(               _theta  );
-
-    TRandom3 _rGen;
-
-    _rGen.SetSeed(0);
-
-    /* phi generated in degrees */
-    _phi = _rGen.Uniform( 0.0, 360.0 );
-
-    _z = _rGen.Uniform(-0.5, -5.5);
+      hQ2vsWGen      -> Fill(   _w,    _q2 );
+      hWGen          -> Fill(   _w         );
+      hThetaGen      -> Fill(   _theta     );
+      hThetavsPhiGen -> Fill( _phi, _theta );
     
-    Double_t _p = TMath::Sqrt( _energy*_energy - ElectronMass*ElectronMass );
+      // hQ2Gen -> Fill(_q2);
 
-    /* set four-momentum components */
-    Double_t _px = _p*TMath::Sin( _theta*TMath::DegToRad() )*TMath::Cos( _phi*TMath::DegToRad() ) ;
-    Double_t _py = _p*TMath::Sin( _theta*TMath::DegToRad() )*TMath::Sin( _phi*TMath::DegToRad() ) ;
-    Double_t _pz = _p*TMath::Cos( _theta*TMath::DegToRad() ) ;
+      // LUND header (unchanged content)
+      _out_lund_file << "         1" << "  " <<  "1.0" << "  " <<  "1.0" << "   " <<  "0" << "   " <<  "1"
+                     << "   " <<  _xb << "   " <<  _y << "   " <<  _w*_w << "   " <<  _q2 << "   " <<  _nu <<  endl ;
 
-    TLorentzVector Pbeam, Pout ;
-    Pbeam.SetPxPyPzE(   0.0,  0.0, energyBeam, energyBeam );
-    Pout.SetPxPyPzE(    _px,  _py,        _pz,    _energy );
+      // LUND particle line (unchanged, incl. -1.0 charge)
+      _out_lund_file << "  " << 1 << "   " <<  "-1.0" << "   " <<  "1" << "   " <<  11 << "     " <<  0 << "     " <<  0
+                     << "   " <<   _px << "   " <<   _py << "   " <<  _pz << "   " <<  _energy << "   " <<  ElectronMass
+                     << "   " <<  "0.0000" << "   " <<   "0.0000" << "   " <<   _z <<  endl ;
 
-    Double_t _q2, _xb, _w, _y ;
-
-    DefDISVar(Pbeam, Pout, _q2, _xb, _w, _y );
-    
-
-    Double_t _nu = energyBeam - _energy ;
-
-    hQ2vsWGen      -> Fill(   _w,    _q2 );
-
-    hWGen          -> Fill(   _w         );
-
-    hThetaGen      -> Fill(   _theta     );
-
-    hThetavsPhiGen -> Fill( _phi, _theta );
-    
-    // hQ2Gen         -> Fill(   _q2        );
-    _out_lund_file << "         1" << "  " <<  "1.0" << "  " <<  "1.0" << "   " <<  "0" << "   " <<  "1" << "   " <<  _xb << "   " <<  _y << "   " <<  _w*_w << "   " <<  _q2 << "   " <<  _nu <<  endl ;
-
-    _out_lund_file << "  " << 1 << "   " <<  "-1.0" << "   " <<  "1" << "   " <<  11 << "     " <<  0 << "     " <<  0 << "   " <<   _px << "   " <<   _py << "   " <<  _pz << "   " <<  _energy << "   " <<  ElectronMass << "   " <<  "0.0000" << "   " <<   "0.0000" << "   " <<   _z <<  endl ;
+      // CHANGE: if we just finished a chunk, close the file now (for immediate visibility)
+      if ( (_iev-1) % _n_events_per_lundfile == 0 ) {
+        // the previous line wrote the last event of a chunk; next event will reopen
+        close_current_file();
+      }
     }
-  } /* it closes the loop on the number of generated events */
+  } /* loop on generated events */
 
-  //  for( Int_t _ilf = 0 ; _ilf < _n_lund_files; _ilf++ ){ _out_lund_file[ _ilf ].close() ; }
+  // CHANGE: ensure the last file is closed (if not already)
+  close_current_file();
 
-  /* check the distribution of the generated energy vs theta dependence */
+  /* (rest of your plotting/saving code unchanged) */
   TCanvas* _c_theta_energy = new TCanvas("c_theta_energy", "", 1734, 844 );
+  _c_theta_energy -> Divide( 2 );
+  _c_theta_energy -> cd( 1 ); hEnergyvsTheta    -> Draw( "colz" );
+  _c_theta_energy -> cd( 2 ); hEnergyvsThetaGen -> Draw( "colz" );
 
-  _c_theta_energy   -> Divide( 2 );
-
-  _c_theta_energy   -> cd( 1 );
-
-  hEnergyvsTheta    -> Draw( "colz" );
-
-  _c_theta_energy   -> cd( 2 );
-
-  hEnergyvsThetaGen -> Draw( "colz" );
-
-  /* check the distribution of the generated cross-section */
   TCanvas* _c_gen = new TCanvas("c_gen_check", "", 1000, 700 );
-
   gPad -> SetLogy() ;
-
   Int_t _n_2d_bins = hEnergyvsThetaGen -> GetNbinsX();
-
   TLegend* _leg = new TLegend( 0.91, 0.06, 0.99, 0.97 );
-
-  _leg -> SetFillStyle( 0 );
-
-  _leg -> SetLineColor( 0 );
-
-  /* check the total number of events */
+  _leg -> SetFillStyle( 0 ); _leg -> SetLineColor( 0 );
   Int_t _n_theta_event_tot = 0 ;
 
   for( Int_t _it = 0 ; _it < _n_2d_bins ; _it++ ){
-
     Double_t _theta_now = thetaMin + thetaStep*_it ;
-
     TH1D* _h_temp_py = ( hEnergyvsThetaGen -> ProjectionY( Form("h_projY_theta_%g", _theta_now ), _it + 1, _it + 1 ) ) ;
-
     if( !_it ){
-
       _h_temp_py -> GetYaxis() -> SetTitle( "d#sigma/dEd#Omega #mu b/GeV/str" );
-
-      _h_temp_py -> GetXaxis() -> SetLabelFont(   132     );
-		      
-      _h_temp_py -> GetYaxis() -> SetLabelFont(   132     );
-		      
-      _h_temp_py -> GetZaxis() -> SetLabelFont(   132     );
-		      
-      _h_temp_py -> GetXaxis() -> SetTitleFont(   132     );
-		      
-      _h_temp_py -> GetYaxis() -> SetTitleFont(   132     );
-		      
-      _h_temp_py -> GetZaxis() -> SetTitleFont(   132     );
-
+      _h_temp_py -> GetXaxis() -> SetLabelFont(132);
+      _h_temp_py -> GetYaxis() -> SetLabelFont(132);
+      _h_temp_py -> GetZaxis() -> SetLabelFont(132);
+      _h_temp_py -> GetXaxis() -> SetTitleFont(132);
+      _h_temp_py -> GetYaxis() -> SetTitleFont(132);
+      _h_temp_py -> GetZaxis() -> SetTitleFont(132);
     }
-
     _n_theta_event_tot += _h_temp_py -> GetEntries();
-
     Int_t _color = 1 + _it ;
-
     Int_t _i_multiple = (int)( _it/99 ) ;
-
     if( _color > 99 ) _color -= 99*_i_multiple ;
-
-    _h_temp_py -> SetStats(            0 );
-
-    _h_temp_py -> SetLineColor(   _color );
-
-    _h_temp_py -> SetMarkerColor( _color );
-
+    _h_temp_py -> SetStats(0);
+    _h_temp_py -> SetLineColor(_color);
+    _h_temp_py -> SetMarkerColor(_color);
     _leg -> AddEntry( _h_temp_py, Form( "#theta = %g", thetaMin + thetaStep*_it ), "L" );
- 
     Double_t _sin_theta = TMath::Sin( _theta_now*TMath::DegToRad() ) ;
-
     Double_t _weight = 1.0/(energyStep*thetaStep*TMath::DegToRad()*_sin_theta*2*TMath::Pi()*_n_events/integratedCrossSectionRad ) ;
-
     _h_temp_py -> Scale( _weight );
-
     _h_temp_py -> SetMinimum( 0.00001  );
-
     _h_temp_py -> SetMaximum( 1000   );
-
     if( !_it ) _h_temp_py -> Draw();
     else       _h_temp_py -> Draw("same");
-  
-  } /* generation check stops here */
-
+  }
   _leg -> Draw( );
-
   output_file -> WriteTObject( _c_gen          );
-
   output_file -> WriteTObject( _c_theta_energy );
-
 }
 
 

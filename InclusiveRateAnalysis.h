@@ -168,7 +168,11 @@ class InclusiveRateAnalysis {
 
   void BookHistos();
 
-  void GeneratePseudoData( Int_t _n_events = -1, Int_t _n_events_per_lund_file = 20000, const char* _dir_for_lund_files = "lund_files", Int_t start_number = 0, Double_t theta_min = 5, Double_t theta_max = 35, Double_t p_min=1.2, Double_t p_max = 10.6);
+  void GeneratePseudoData( Int_t _n_events = -1, Int_t _n_events_per_lund_file = 20000,
+                           const char* _dir_for_lund_files = "lund_files", Int_t start_number = 0,
+                           Double_t theta_min = 5, Double_t theta_max = 35,
+                           Double_t p_min = 1.2, Double_t p_max = 10.6,
+                           Double_t vz_min = -5.5, Double_t vz_max = -0.5 );
 
   void TestGeneratedLund( Int_t _n_lund_files = 1, const char* _lund_file_body = "lund_files/out_lund_files_n" );
 
