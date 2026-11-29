@@ -1,3 +1,4 @@
-/cross_section_data/data_6.6GeV_5.0_40.0_1.5_6.26.dat
-/cross_section_data/data_6.6GeV_5.0_40.0_1.5_6.26.root
-/cross_section_data/data_7_38_0.04_1.5_10.6_0.002.dat
+*.root
+inclusive*
+fort*
+data_*.dat
