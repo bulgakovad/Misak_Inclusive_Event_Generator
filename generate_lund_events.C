@@ -14,17 +14,18 @@
 
 #include <iostream>
 #include <cmath>
+#include <fstream>
+#include <sstream>
+#include <stdexcept>
+#include <string>
 
 
 void generate_lund_events() {
 
 
-  auto t = new InclusiveRateAnalysis();
-
-  float beamE = 6.600;
+  const Double_t beamE = 6.395;
   Double_t theta_min, theta_max, theta_step;
   Double_t p_min, p_max, p_step;
-  Int_t nLines;
   Int_t start_number;
   Int_t totalEvents = 2000000;
   Int_t eventsPerFile = 20000;
@@ -34,28 +35,56 @@ void generate_lund_events() {
   start_number = 0;
   theta_min = 5.00;
   theta_max = 40.00;
-  theta_step = 0.040;
-  p_min = 1.500;
-  p_max = 6.260;
+  theta_step = 0.050;
+  p_min = 1.000;
+  p_max = 6.350;
   p_step = 0.002;
-  nLines = 1261990;
+  const char* filename = "cross_section_data/my_rgk_6.395GeV_table.dat";
+  Int_t nLines = 0;
+  {
+    std::ifstream table(filename);
+    if (!table) {
+      throw std::runtime_error(std::string("Cannot open cross-section table: ") + filename);
+    }
 
+    std::string line;
+    std::size_t lineNumber = 0;
+    while (std::getline(table, line)) {
+      ++lineNumber;
+      if (line.find_first_not_of(" \t\r") == std::string::npos) continue;
 
-    //6.6 GeV
+      std::istringstream row(line);
+      for (int column = 0; column < 8; ++column) {
+        double value;
+        if (!(row >> value) || !std::isfinite(value)) {
+          throw std::runtime_error(std::string(filename) + ": invalid number on line " +
+                                   std::to_string(lineNumber));
+        }
+      }
+      std::string extra;
+      if (row >> extra) {
+        throw std::runtime_error(std::string(filename) + ": extra data on line " +
+                                 std::to_string(lineNumber));
+      }
+      ++nLines;
+    }
+    if (table.bad() || nLines == 0) {
+      throw std::runtime_error(std::string("Cannot read cross-section table: ") + filename);
+    }
+  }
+
+  auto t = new InclusiveRateAnalysis();
   t->SetKinematicLimits(theta_min, theta_max, theta_step, p_min, p_max, p_step, nLines, beamE);
-  const char* filename = Form("cross_section_data/data_%.1fGeV_%0.1f_%0.1f_%0.1f_%0.2f.dat", beamE, theta_min, theta_max, p_min, p_max);
   t->SetFile(filename);
-  cout << "File name: " << filename << endl;
-      
-  
-  
+  std::cout << "Cross-section table: " << filename << " (" << nLines << " rows)\n";
+
   t->PrepareOutput("");
   t->BookHistos();
   t->SetLuminosity( pow( 10, 35 ) );
   t->ReadDataFile();
   t->PlotCrossSectionDependences();
   t->GeneratePseudoData(totalEvents, eventsPerFile,
-                        "/lustre24/expphy/volatile/clas12/bulgakov/lund_files/inclusive_EG_lund/rgk_6_6GeV",
+                        "/lustre24/expphy/volatile/clas12/bulgakov/lund_files/inclusive_EG_lund/rgk_6_395GeV",
                         start_number, theta_min, theta_max, p_min, p_max, vz_min, vz_max);
   t->CompareGenEventsToOriginal();
   t->SaveOutput();
